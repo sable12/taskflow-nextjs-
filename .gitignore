@@ -40,3 +40,7 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 TP_Nextjs_S1.pdf
+TP_Nextjs_S2.pdf
+extract_pdf.py
+extracted_text.txt
+extracted_text_s2.txt

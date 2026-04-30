@@ -221,9 +221,99 @@ export default async function DashboardPage() {
 }
 ```
 
-→ On garde le maximum en Server Component et on isole l'interactivité au minimum.
+---
+
+## Q16 — Server Actions vs API Routes
+
+**Server Actions** :
+- Intégrées dans les composants React
+- Peuvent être `async` et utiliser `revalidatePath()`
+- Exécutées côté serveur, mais appelées depuis le client
+- Idéales pour les formulaires et mutations simples
+
+**API Routes** :
+- Endpoints REST traditionnels (`/api/...`)
+- Peuvent être appelées depuis n'importe où (client, serveur, externe)
+- Plus flexibles pour les intégrations externes
+- Nécessitent des requêtes HTTP explicites
+
+→ Server Actions pour les interactions UI internes, API Routes pour les APIs publiques.
 
 ---
+
+## Q17 — Avantages des API Routes intégrées
+
+1. **Pas de serveur externe** : Plus besoin de json-server ou autre
+2. **Persistance automatique** : Les données survivent aux redémarrages
+3. **Sécurité** : L'API n'est accessible que via Next.js (pas de port externe)
+4. **Performance** : Pas de latence réseau pour les appels internes
+5. **Déploiement simplifié** : Tout est dans la même app
+
+---
+
+## Q18 — Authentification avec cookies httpOnly
+
+**Avantages** :
+- **Sécurité** : Invisible par JavaScript (`document.cookie` ne le voit pas)
+- **Protection XSS** : Les scripts malveillants ne peuvent pas voler la session
+- **Expiration automatique** : `maxAge` contrôle la durée de vie
+- **Côté serveur** : Accessible dans Server Components et API Routes
+
+**Inconvénients** :
+- Plus complexe que `localStorage`
+- Nécessite des Server Actions pour la gestion
+
+---
+
+## Q19 — Middleware vs ProtectedRoute en React
+
+**React Router (CSR)** :
+- `ProtectedRoute` s'exécute **après** le chargement de la page
+- L'utilisateur voit brièvement le contenu avant la redirection
+- Nécessite JavaScript pour vérifier l'auth
+
+**Next.js Middleware (SSR)** :
+- Intercepte **avant** la génération de la page
+- Redirection instantanée, pas de flash de contenu
+- Fonctionne même sans JavaScript (SEO friendly)
+
+→ Middleware empêche complètement l'accès aux routes non autorisées.
+
+---
+
+## Q20 — Session dans Server Components
+
+```tsx
+// Dans un Server Component
+import { cookies } from 'next/headers';
+
+export default async function DashboardPage() {
+  const cookieStore = await cookies();
+  const session = cookieStore.get('session');
+  
+  if (!session) {
+    redirect('/login');
+  }
+  
+  const user = JSON.parse(session.value);
+  return <h1>Bonjour {user.name}</h1>;
+}
+```
+
+→ Contrairement aux hooks, `cookies()` est une fonction serveur synchrone.
+
+---
+
+## Q21 — Sécurité des Server Actions
+
+**Mesures de sécurité** :
+1. **Validation côté serveur** : Toujours vérifier les données
+2. **Authentification** : Vérifier la session avant mutation
+3. **Rate limiting** : Limiter les appels fréquents
+4. **CSRF protection** : Automatique avec Server Actions
+5. **Type safety** : TypeScript empêche les erreurs de types
+
+→ Server Actions sont aussi sécurisées que les API Routes traditionnelles.
 
 ## Q15 — Avantage de sécurité : le navigateur ne voit jamais `:4000`
 
@@ -234,3 +324,94 @@ Le `fetch` vers `http://localhost:4000` s'exécute sur le serveur Next.js. Le na
 2. **Les credentials éventuels** (clés API, tokens d'authentification dans les headers de fetch) ne sont jamais visibles dans le code côté client.
 3. **Le port 4000 peut rester fermé** au réseau externe — seul le serveur Next.js (en interne) y a accès.
 4. En production, cela permet de placer l'API derrière un **pare-feu interne** inaccessible depuis Internet.
+
+---
+
+## Q1 — React SPA vs Next.js après un POST
+
+**React SPA** : Après un POST réussi, il fallait manuellement mettre à jour l'état local :
+```tsx
+const [projects, setProjects] = useState([]);
+
+// Après le POST
+fetch('...', { method: 'POST', body: JSON.stringify(newProject) })
+  .then(() => {
+    // Manuelle : ajouter le projet au state
+    setProjects(prev => [...prev, newProject]);
+  });
+```
+
+**Next.js** : Avec `revalidatePath()`, la mise à jour est automatique :
+```tsx
+'use server';
+import { revalidatePath } from 'next/cache';
+
+export async function addProject(formData: FormData) {
+  await fetch('/api/projects', { method: 'POST', body: ... });
+  revalidatePath('/dashboard'); // ✅ Auto-rafraîchissement
+}
+```
+
+**Différence clé** : En React, on gère manuellement le state client. En Next.js, `revalidatePath()` invalide le cache et régénère la page côté serveur — pas de state client à gérer.
+
+---
+
+## Q4 — Test API dans le navigateur
+
+En visitant `http://localhost:3000/api/projects` dans le navigateur, on voit :
+
+```json
+[
+  { "id": "1", "name": "Mon Projet Alpha", "color": "#3498db" },
+  { "id": "2", "name": "TaskFlow Backend", "color": "#e74c3c" }
+]
+```
+
+**Ce que cela prouve** :
+- L'API Route Next.js fonctionne correctement
+- Les données sont bien lues depuis `db.json` 
+- Le endpoint est accessible publiquement (contrairement au port 4000)
+- Le format JSON est valide et directement exploitable
+
+---
+
+## Q9 — Pourquoi middleware.ts à la racine ?
+
+Le `middleware.ts` doit être à la racine du projet (pas dans `app/`) pour une raison architecturale :
+
+**1. Portée globale** : Le middleware s'exécute **AVANT** toute logique de routing Next.js. Il intercepte les requêtes au niveau Edge/Runtime, avant même que Next.js ne sache quelle route gérer.
+
+**2. Séparation des responsabilités** :
+- `app/` = routing et composants React
+- `middleware.ts` = couche réseau/auth indépendante
+
+**3. Performance Edge** : Le middleware peut s'exécuter sur l'Edge CDN (Vercel Edge), loin du serveur principal. Placé à la racine, il est facilement découvert par le runtime.
+
+**4. Éviter les conflits** : Si dans `app/`, il pourrait y avoir confusion avec les Server Components et API Routes qui sont aussi côté serveur.
+
+---
+
+## Q13 — API Routes sans json-server ?
+
+**Oui, les API Routes fonctionnent toujours** sans json-server !
+
+**Pourquoi ?**
+Les API Routes Next.js sont **autonomes** : elles lisent et écrivent directement dans `db.json` avec le filesystem Node.js (`fs.readFileSync`, `fs.writeFileSync`).
+
+**Architecture** :
+```
+Navigateur → Next.js API Route → db.json (fichier local)
+```
+
+**vs avec json-server** :
+```
+Navigateur → Next.js → json-server:4000 → db.json
+```
+
+**Avantages** :
+- **Pas de dépendance externe** : Plus besoin de lancer `json-server`
+- **Déploiement simplifié** : Un seul processus à déployer
+- **Performance** : Pas de latence réseau entre Next.js et la BDD
+- **Fiabilité** : Moins de points de défaillance
+
+**Conséquence** : Une fois les API Routes implémentées, on peut complètement supprimer json-server de l'architecture.
